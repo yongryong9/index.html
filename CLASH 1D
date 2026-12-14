@@ -1,0 +1,1971 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CLASH - 1D 반응속도 검극 결투</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #09090b;
+            color: #f4f4f5;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+        }
+        .title-font {
+            font-family: 'Black Han Sans', sans-serif;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* 버튼 입체감 및 터치 피드백 스타일 */
+        .game-btn {
+            transition: transform 0.06s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.06s ease, filter 0.1s ease;
+            box-shadow: 0 5px 0 rgba(0, 0, 0, 0.65);
+        }
+        .game-btn:active, .game-btn.pressed {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.65);
+            filter: brightness(1.25);
+        }
+        /* 체력바 전환 애니메이션 */
+        .hp-fill {
+            transition: width 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .hp-damage-fill {
+            transition: width 0.45s ease-out 0.12s;
+        }
+        /* 커스텀 스크롤바 숨김 */
+        ::-webkit-scrollbar {
+            display: none;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col justify-between bg-zinc-950">
+
+    <!-- 상단 HUD: 체력, 라운드 점수, 설정 -->
+    <header class="w-full px-3 pt-3 pb-2 md:px-8 md:pt-5 z-20 flex flex-col gap-2 max-w-6xl mx-auto">
+        <div class="flex items-center justify-between gap-2 md:gap-6">
+            
+            <!-- P1 상태창 -->
+            <div class="flex-1 flex flex-col gap-1">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 text-xs font-black bg-cyan-500 text-zinc-950 rounded">P1</span>
+                        <span id="p1-name" class="font-bold text-sm md:text-base text-cyan-300 tracking-wide">청룡 검사</span>
+                    </div>
+                    <!-- 라운드 승점 구슬 -->
+                    <div id="p1-rounds" class="flex gap-1.5">
+                        <span class="w-3 h-3 rounded-full border border-cyan-400/50 bg-zinc-900"></span>
+                        <span class="w-3 h-3 rounded-full border border-cyan-400/50 bg-zinc-900"></span>
+                        <span class="w-3 h-3 rounded-full border border-cyan-400/50 bg-zinc-900"></span>
+                    </div>
+                </div>
+                <!-- HP 게이지 -->
+                <div class="relative h-4 md:h-5 w-full bg-zinc-900 rounded-md overflow-hidden border border-zinc-700/80 p-0.5">
+                    <div id="p1-hp-lag" class="hp-damage-fill absolute top-0.5 left-0.5 bottom-0.5 bg-amber-500/80 rounded-sm" style="width: calc(100% - 4px);"></div>
+                    <div id="p1-hp" class="hp-fill relative h-full bg-gradient-to-r from-cyan-600 to-cyan-400 rounded-sm" style="width: 100%;"></div>
+                </div>
+                <!-- 체간(포스처) / 패링 상태 바 -->
+                <div class="flex items-center justify-between text-[11px] text-zinc-400">
+                    <span id="p1-status-text" class="font-semibold text-cyan-400/90">대기 중</span>
+                    <span>연속 패링: <strong id="p1-parry-count" class="text-amber-400">0</strong></span>
+                </div>
+            </div>
+
+            <!-- 중앙 라운드 및 모드 컨트롤 -->
+            <div class="flex flex-col items-center justify-center px-2 shrink-0">
+                <div id="round-indicator" class="title-font text-lg md:text-2xl text-zinc-200 tracking-wider">ROUND 1</div>
+                <button id="open-menu-btn" class="mt-0.5 px-2.5 py-0.5 text-[11px] md:text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded border border-zinc-600 transition cursor-pointer">
+                    ⚙ 모드/난이도
+                </button>
+            </div>
+
+            <!-- P2 (AI 또는 2P) 상태창 -->
+            <div class="flex-1 flex flex-col gap-1">
+                <div class="flex items-center justify-between">
+                    <div id="p2-rounds" class="flex gap-1.5">
+                        <span class="w-3 h-3 rounded-full border border-rose-400/50 bg-zinc-900"></span>
+                        <span class="w-3 h-3 rounded-full border border-rose-400/50 bg-zinc-900"></span>
+                        <span class="w-3 h-3 rounded-full border border-rose-400/50 bg-zinc-900"></span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="p2-name" class="font-bold text-sm md:text-base text-rose-300 tracking-wide">AI [보통]</span>
+                        <span class="px-2 py-0.5 text-xs font-black bg-rose-500 text-zinc-950 rounded">P2</span>
+                    </div>
+                </div>
+                <!-- HP 게이지 (오른쪽 정렬) -->
+                <div class="relative h-4 md:h-5 w-full bg-zinc-900 rounded-md overflow-hidden border border-zinc-700/80 p-0.5">
+                    <div id="p2-hp-lag" class="hp-damage-fill absolute top-0.5 right-0.5 bottom-0.5 bg-amber-500/80 rounded-sm" style="width: calc(100% - 4px);"></div>
+                    <div id="p2-hp" class="hp-fill relative ml-auto h-full bg-gradient-to-l from-rose-600 to-rose-400 rounded-sm" style="width: 100%;"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-zinc-400">
+                    <span>연속 패링: <strong id="p2-parry-count" class="text-amber-400">0</strong></span>
+                    <span id="p2-status-text" class="font-semibold text-rose-400/90">대기 중</span>
+                </div>
+            </div>
+
+        </div>
+    </header>
+
+    <!-- 중앙 게임 캔버스 영역 -->
+    <main id="canvas-wrapper" class="relative flex-1 w-full overflow-hidden flex items-center justify-center">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- 중앙 대형 연출 텍스트 (ROUND START, PARRY!, K.O. 등) -->
+        <div id="banner-overlay" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center z-10">
+            <div id="banner-main" class="title-font text-5xl md:text-7xl tracking-widest text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)] opacity-0 scale-75 transition-all duration-150">
+                READY
+            </div>
+            <div id="banner-sub" class="mt-2 text-sm md:text-lg font-bold text-amber-300 tracking-wider opacity-0 transition-opacity duration-150">
+                상대의 칼날이 빛날 때 패링하세요!
+            </div>
+        </div>
+
+        <!-- 시작 및 설정 모달 -->
+        <div id="menu-modal" class="absolute inset-0 z-30 bg-zinc-950/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="w-full max-w-md bg-zinc-900 border border-zinc-700/80 rounded-2xl p-6 shadow-2xl flex flex-col gap-5">
+                <div class="text-center">
+                    <span class="inline-block px-3 py-1 text-xs font-black tracking-widest uppercase bg-amber-500/20 text-amber-400 border border-amber-500/40 rounded-full mb-2">
+                        1D REACTION DUEL
+                    </span>
+                    <h1 class="title-font text-4xl md:text-5xl text-white tracking-wider">CLASH : 검극</h1>
+                    <p class="text-xs md:text-sm text-zinc-400 mt-1">앞뒤 간격 조절, 정밀한 공격, 그리고 찰나의 패링!</p>
+                </div>
+
+                <!-- 게임 규칙 요약 박스 -->
+                <div class="bg-zinc-950/80 border border-zinc-800 rounded-xl p-3.5 text-xs text-zinc-300 space-y-1.5">
+                    <div class="flex items-start gap-2">
+                        <span class="text-cyan-400 font-bold shrink-0">⚔️ 공격:</span>
+                        <span>짧은 준비 동작(번쩍임) 후 전방으로 베기 공격을 가합니다.</span>
+                    </div>
+                    <div class="flex items-start gap-2">
+                        <span class="text-amber-400 font-bold shrink-0">🛡️ 패링:</span>
+                        <span>상대 공격이 닿기 직전 패링 시 <strong>완벽 방어 + 반격 경직</strong>을 부여합니다. (실패 시 틈 발생!)</span>
+                    </div>
+                    <div class="flex items-start gap-2">
+                        <span class="text-emerald-400 font-bold shrink-0">👣 이동:</span>
+                        <span>전진하여 사거리에 들어가거나, 후퇴하여 공격을 헛치게 만드세요.</span>
+                    </div>
+                </div>
+
+                <!-- 대전 모드 선택 -->
+                <div class="space-y-2">
+                    <label class="text-xs font-bold text-zinc-400 uppercase tracking-wider">대전 모드 선택</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button data-mode="ai" class="mode-select-btn py-2.5 px-2 rounded-xl font-bold text-xs md:text-sm border-2 border-cyan-500 bg-cyan-500/20 text-cyan-300 cursor-pointer">
+                            🤖 1인용 (AI)
+                        </button>
+                        <button data-mode="pvp" class="mode-select-btn py-2.5 px-2 rounded-xl font-bold text-xs md:text-sm border-2 border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 cursor-pointer">
+                            👥 로컬 2인용
+                        </button>
+                        <button data-mode="online" class="mode-select-btn py-2.5 px-2 rounded-xl font-bold text-xs md:text-sm border-2 border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 cursor-pointer">
+                            🌐 온라인 대전
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 온라인 대전 방 만들기 / 참가 UI -->
+                <div id="online-lobby-section" class="hidden space-y-2.5 bg-zinc-950/90 border border-emerald-500/40 rounded-xl p-3.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-emerald-400">🌐 실시간 온라인 방 연결</span>
+                        <span id="online-status-badge" class="text-[11px] font-bold px-2 py-0.5 rounded bg-zinc-800 text-zinc-400">대기 중</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="create-room-btn" class="py-2 px-3 rounded-lg font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-zinc-950 transition cursor-pointer">
+                            + 방 만들기 (1P)
+                        </button>
+                        <div class="flex gap-1">
+                            <input id="room-code-input" type="text" maxlength="6" placeholder="방 코드" class="w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono uppercase text-center text-white focus:outline-none focus:border-emerald-400" />
+                            <button id="join-room-btn" class="px-2.5 py-1.5 rounded-lg font-bold text-xs bg-cyan-500 hover:bg-cyan-400 text-zinc-950 shrink-0 cursor-pointer">
+                                입장
+                            </button>
+                        </div>
+                    </div>
+                    <!-- 생성된 방 코드 표시 영역 -->
+                    <div id="room-code-display" class="hidden flex items-center justify-between bg-zinc-900 px-3 py-2 rounded-lg border border-zinc-700">
+                        <span class="text-xs text-zinc-400">친구에게 공유할 코드:</span>
+                        <div class="flex items-center gap-2">
+                            <strong id="generated-room-code" class="font-mono text-base tracking-widest text-amber-400">------</strong>
+                            <button id="copy-room-btn" class="px-2 py-0.5 text-[11px] font-bold bg-zinc-700 hover:bg-zinc-600 text-zinc-200 rounded cursor-pointer">복사</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AI 난이도 선택 (1인용일 때 표시) -->
+                <div id="ai-difficulty-section" class="space-y-2">
+                    <label class="text-xs font-bold text-zinc-400 uppercase tracking-wider">AI 반응속도 난이도</label>
+                    <div class="grid grid-cols-4 gap-1.5">
+                        <button data-diff="easy" class="diff-select-btn py-2 rounded-lg font-bold text-xs border border-zinc-700 bg-zinc-800 text-zinc-400 cursor-pointer">
+                            입문
+                        </button>
+                        <button data-diff="normal" class="diff-select-btn py-2 rounded-lg font-bold text-xs border border-amber-500 bg-amber-500/20 text-amber-300 cursor-pointer">
+                            보통
+                        </button>
+                        <button data-diff="hard" class="diff-select-btn py-2 rounded-lg font-bold text-xs border border-zinc-700 bg-zinc-800 text-zinc-400 cursor-pointer">
+                            고수
+                        </button>
+                        <button data-diff="master" class="diff-select-btn py-2 rounded-lg font-bold text-xs border border-zinc-700 bg-zinc-800 text-zinc-400 cursor-pointer">
+                            달인
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 조작법 안내 -->
+                <div id="controls-guide" class="text-[11px] text-center text-zinc-400 bg-zinc-800/50 py-2 px-3 rounded-lg border border-zinc-700/50">
+                    키보드: <strong class="text-zinc-200">[A / D]</strong> 이동 · <strong class="text-rose-400">[J 또는 W]</strong> 공격 · <strong class="text-amber-400">[K 또는 S]</strong> 패링
+                </div>
+
+                <button id="start-game-btn" class="w-full py-3.5 rounded-xl title-font text-2xl tracking-wider bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-zinc-950 shadow-lg shadow-cyan-500/25 transition active:scale-98 cursor-pointer">
+                    결투 시작 (START)
+                </button>
+            </div>
+        </div>
+
+        <!-- 매치 최종 결과 모달 -->
+        <div id="gameover-modal" class="hidden absolute inset-0 z-30 bg-zinc-950/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div class="w-full max-w-sm bg-zinc-900 border border-zinc-700 rounded-2xl p-6 text-center shadow-2xl flex flex-col gap-4">
+                <div class="text-xs font-bold tracking-widest text-amber-400 uppercase">MATCH FINISHED</div>
+                <h2 id="winner-title" class="title-font text-4xl text-white">P1 승리!</h2>
+                <div class="bg-zinc-950 rounded-xl p-4 border border-zinc-800 grid grid-cols-2 gap-3 text-xs">
+                    <div class="flex flex-col gap-1">
+                        <span class="text-zinc-500">P1 성공 패링</span>
+                        <span id="stat-p1-parry" class="text-lg font-black text-cyan-400">0회</span>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <span class="text-zinc-500">P2 성공 패링</span>
+                        <span id="stat-p2-parry" class="text-lg font-black text-rose-400">0회</span>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <span class="text-zinc-500">최고 반응속도</span>
+                        <span id="stat-best-reaction" class="text-lg font-black text-amber-400">- ms</span>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <span class="text-zinc-500">최종 스코어</span>
+                        <span id="stat-final-score" class="text-lg font-black text-zinc-200">3 : 1</span>
+                    </div>
+                </div>
+                <div class="flex gap-2 mt-2">
+                    <button id="rematch-btn" class="flex-1 py-3 rounded-xl font-black text-sm bg-cyan-500 hover:bg-cyan-400 text-zinc-950 transition cursor-pointer">
+                        다시 대결하기
+                    </button>
+                    <button id="back-menu-btn" class="py-3 px-4 rounded-xl font-bold text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-600 transition cursor-pointer">
+                        설정
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 하단 컨트롤러: 모바일/마우스 터치 패드 및 키보드 가이드 -->
+    <footer class="w-full px-3 pb-4 pt-2 md:px-8 md:pb-6 z-20 max-w-6xl mx-auto">
+        <!-- 1인용 컨트롤 패드 -->
+        <div id="pad-1p" class="grid grid-cols-2 gap-3 md:gap-8">
+            <!-- 좌측: 앞/뒤 이동 -->
+            <div class="grid grid-cols-2 gap-2.5">
+                <button id="btn-p1-back" class="game-btn h-16 md:h-20 rounded-2xl bg-zinc-800 border-2 border-zinc-600 flex flex-col items-center justify-center text-zinc-200 cursor-pointer">
+                    <span class="text-xl md:text-2xl font-black">◀ 뒤로</span>
+                    <span class="text-[10px] md:text-xs text-zinc-400 font-bold mt-0.5">[A / ◀]</span>
+                </button>
+                <button id="btn-p1-fwd" class="game-btn h-16 md:h-20 rounded-2xl bg-zinc-800 border-2 border-zinc-600 flex flex-col items-center justify-center text-zinc-200 cursor-pointer">
+                    <span class="text-xl md:text-2xl font-black">앞으로 ▶</span>
+                    <span class="text-[10px] md:text-xs text-zinc-400 font-bold mt-0.5">[D / ▶]</span>
+                </button>
+            </div>
+            <!-- 우측: 공격 / 패링 -->
+            <div class="grid grid-cols-2 gap-2.5">
+                <button id="btn-p1-parry" class="game-btn h-16 md:h-20 rounded-2xl bg-gradient-to-b from-amber-500 to-amber-600 border-2 border-amber-300 flex flex-col items-center justify-center text-zinc-950 cursor-pointer">
+                    <span class="text-xl md:text-2xl font-black">🛡️ 패링</span>
+                    <span class="text-[10px] md:text-xs text-amber-950 font-extrabold mt-0.5">[K / S / ▼]</span>
+                </button>
+                <button id="btn-p1-attack" class="game-btn h-16 md:h-20 rounded-2xl bg-gradient-to-b from-rose-500 to-rose-600 border-2 border-rose-300 flex flex-col items-center justify-center text-white cursor-pointer">
+                    <span class="text-xl md:text-2xl font-black">⚔️ 공격</span>
+                    <span class="text-[10px] md:text-xs text-rose-100 font-extrabold mt-0.5">[J / W / ▲]</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 2인용 로컬 대전 컨트롤 패드 (2인용 선택 시 활성화) -->
+        <div id="pad-2p" class="hidden grid-cols-2 gap-4 md:gap-10">
+            <!-- P1 조작부 -->
+            <div class="flex flex-col gap-1.5 bg-cyan-950/30 p-2 rounded-2xl border border-cyan-800/50">
+                <div class="text-[11px] font-bold text-cyan-400 text-center">P1 조작: [A/D] 이동 · [W] 공격 · [S] 패링</div>
+                <div class="grid grid-cols-4 gap-1.5">
+                    <button id="btn-2p-p1-back" class="game-btn h-14 rounded-xl bg-zinc-800 border border-zinc-600 font-black text-sm">◀ 뒤</button>
+                    <button id="btn-2p-p1-fwd" class="game-btn h-14 rounded-xl bg-zinc-800 border border-zinc-600 font-black text-sm">앞 ▶</button>
+                    <button id="btn-2p-p1-parry" class="game-btn h-14 rounded-xl bg-amber-500 text-zinc-950 font-black text-sm">🛡️패링</button>
+                    <button id="btn-2p-p1-attack" class="game-btn h-14 rounded-xl bg-rose-500 text-white font-black text-sm">⚔️공격</button>
+                </div>
+            </div>
+            <!-- P2 조작부 -->
+            <div class="flex flex-col gap-1.5 bg-rose-950/30 p-2 rounded-2xl border border-rose-800/50">
+                <div class="text-[11px] font-bold text-rose-400 text-center">P2 조작: [◀/▶] 이동 · [▲] 공격 · [▼] 패링</div>
+                <div class="grid grid-cols-4 gap-1.5">
+                    <button id="btn-2p-p2-attack" class="game-btn h-14 rounded-xl bg-rose-500 text-white font-black text-sm">⚔️공격</button>
+                    <button id="btn-2p-p2-parry" class="game-btn h-14 rounded-xl bg-amber-500 text-zinc-950 font-black text-sm">🛡️패링</button>
+                    <button id="btn-2p-p2-fwd" class="game-btn h-14 rounded-xl bg-zinc-800 border border-zinc-600 font-black text-sm">◀ 앞</button>
+                    <button id="btn-2p-p2-back" class="game-btn h-14 rounded-xl bg-zinc-800 border border-zinc-600 font-black text-sm">뒤 ▶</button>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        /**
+         * ============================================================================
+         * 0. 온라인 멀티플레이어 매니저 (실시간 방 생성 및 상태 동기화)
+         * ============================================================================
+         */
+        class OnlineManager {
+            constructor(game) {
+                this.game = game;
+                this.db = null;
+                this.auth = null;
+                this.user = null;
+                this.appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+                this.roomId = null;
+                this.role = null; // 'host' (1P) | 'guest' (2P)
+                this.unsubscribe = null;
+                this.lastSyncTime = 0;
+                this.lastGuestActionId = 0;
+                this.guestActionCounter = 0;
+            }
+
+            async init() {
+                if (this.user) return true;
+                try {
+                    const firebaseConfig = JSON.parse(__firebase_config);
+                    const app = initializeApp(firebaseConfig);
+                    this.auth = getAuth(app);
+                    this.db = getFirestore(app);
+
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        const cred = await signInWithCustomToken(this.auth, __initial_auth_token);
+                        this.user = cred.user;
+                    } else {
+                        const cred = await signInAnonymously(this.auth);
+                        this.user = cred.user;
+                    }
+                    return true;
+                } catch (err) {
+                    console.error('Online init error:', err);
+                    this.setStatus('연결 오류 발생', 'text-rose-400');
+                    return false;
+                }
+            }
+
+            setStatus(text, colorClass = 'text-zinc-400') {
+                const badge = document.getElementById('online-status-badge');
+                if (badge) {
+                    badge.textContent = text;
+                    badge.className = `text-[11px] font-bold px-2 py-0.5 rounded bg-zinc-800 ${colorClass}`;
+                }
+            }
+
+            generateCode() {
+                const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                let code = '';
+                for (let i = 0; i < 5; i++) {
+                    code += chars.charAt(Math.floor(Math.random() * chars.length));
+                }
+                return code;
+            }
+
+            getRoomRef(code) {
+                return doc(this.db, 'artifacts', this.appId, 'public', 'data', 'clash_rooms', code);
+            }
+
+            async createRoom() {
+                this.setStatus('방 생성 중...', 'text-amber-400');
+                const ready = await this.init();
+                if (!ready || !this.user) return;
+
+                if (this.unsubscribe) this.unsubscribe();
+
+                const code = this.generateCode();
+                this.roomId = code;
+                this.role = 'host';
+                this.lastGuestActionId = 0;
+
+                const roomRef = this.getRoomRef(code);
+                await setDoc(roomRef, {
+                    hostId: this.user.uid,
+                    guestId: null,
+                    status: 'waiting',
+                    guestInput: { fwd: false, back: false, action: null, actionId: 0 },
+                    state: null,
+                    updatedAt: Date.now()
+                });
+
+                document.getElementById('room-code-display').classList.remove('hidden');
+                document.getElementById('generated-room-code').textContent = code;
+                this.setStatus('상대방 대기 중...', 'text-amber-400');
+
+                this.unsubscribe = onSnapshot(roomRef, (snap) => {
+                    if (!snap.exists()) return;
+                    const data = snap.data();
+
+                    // 게스트 입장 감지 -> 즉시 온라인 매치 시작!
+                    if (data.status === 'playing' && this.game.gameState === 'menu') {
+                        this.setStatus('상대 연결됨!', 'text-emerald-400');
+                        this.game.startOnlineMatch('host');
+                    }
+
+                    // 게스트 실시간 조작 반영
+                    if (data.guestInput) {
+                        this.game.p2.inputForward = !!data.guestInput.fwd;
+                        this.game.p2.inputBackward = !!data.guestInput.back;
+
+                        if (data.guestInput.actionId > this.lastGuestActionId) {
+                            this.lastGuestActionId = data.guestInput.actionId;
+                            if (this.game.gameState === 'fighting') {
+                                if (data.guestInput.action === 'attack') this.game.p2.startAttack();
+                                if (data.guestInput.action === 'parry') this.game.p2.startParry();
+                            }
+                        }
+                    }
+                }, (err) => console.error('Host snapshot error:', err));
+            }
+
+            async joinRoom(rawCode) {
+                const code = rawCode.trim().toUpperCase();
+                if (!code) {
+                    this.setStatus('코드를 입력하세요', 'text-rose-400');
+                    return;
+                }
+
+                this.setStatus('입장 중...', 'text-amber-400');
+                const ready = await this.init();
+                if (!ready || !this.user) return;
+
+                const roomRef = this.getRoomRef(code);
+                const snap = await getDoc(roomRef);
+
+                if (!snap.exists()) {
+                    this.setStatus('존재하지 않는 방', 'text-rose-400');
+                    return;
+                }
+
+                const data = snap.data();
+                if (data.status !== 'waiting' && data.guestId !== this.user.uid) {
+                    this.setStatus('이미 대전 중인 방', 'text-rose-400');
+                    return;
+                }
+
+                if (this.unsubscribe) this.unsubscribe();
+
+                this.roomId = code;
+                this.role = 'guest';
+
+                await updateDoc(roomRef, {
+                    guestId: this.user.uid,
+                    status: 'playing',
+                    updatedAt: Date.now()
+                });
+
+                this.setStatus('입장 완료!', 'text-emerald-400');
+                this.game.startOnlineMatch('guest');
+
+                this.unsubscribe = onSnapshot(roomRef, (docSnap) => {
+                    if (!docSnap.exists()) return;
+                    const roomData = docSnap.data();
+                    if (roomData.state && this.role === 'guest') {
+                        this.game.applyRemoteState(roomData.state);
+                    }
+                }, (err) => console.error('Guest snapshot error:', err));
+            }
+
+            // 방장이 현재 전투 상태를 약 20fps 주기로 전송
+            syncHostState(now) {
+                if (this.role !== 'host' || !this.roomId || !this.user) return;
+                if (now - this.lastSyncTime < 50) return;
+                this.lastSyncTime = now;
+
+                const roomRef = this.getRoomRef(this.roomId);
+                updateDoc(roomRef, {
+                    state: {
+                        gameState: this.game.gameState,
+                        currentRound: this.game.currentRound,
+                        p1: this.game.serializeFighter(this.game.p1),
+                        p2: this.game.serializeFighter(this.game.p2)
+                    },
+                    updatedAt: Date.now()
+                }).catch(() => {});
+            }
+
+            // 참가자가 이동/공격/패링 입력을 방장에게 전송
+            sendGuestInput(fwd, back, action = null) {
+                if (this.role !== 'guest' || !this.roomId || !this.user) return;
+                if (action) this.guestActionCounter += 1;
+
+                const roomRef = this.getRoomRef(this.roomId);
+                updateDoc(roomRef, {
+                    guestInput: {
+                        fwd,
+                        back,
+                        action,
+                        actionId: this.guestActionCounter
+                    }
+                }).catch(() => {});
+            }
+
+            disconnect() {
+                if (this.unsubscribe) {
+                    this.unsubscribe();
+                    this.unsubscribe = null;
+                }
+                this.roomId = null;
+                this.role = null;
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 1. 오디오 엔진 (Web Audio API 합성 효과음 - 외부 파일 불필요)
+         * ============================================================================
+         */
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            // 공격 준비 시 날카로운 금속 번쩍임 소리 (텔레그래프 알림)
+            playTelegraph() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1400, now);
+                osc.frequency.exponentialRampToValueAtTime(2600, now + 0.08);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            }
+
+            // 칼 휘두르는 바람 소리
+            playSwing() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const bufferSize = this.ctx.sampleRate * 0.14;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+                }
+
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(900, now);
+                filter.frequency.exponentialRampToValueAtTime(280, now + 0.14);
+                filter.Q.value = 1.8;
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.28, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+
+            // 패링 성공 시 경쾌한 쇠 부딪히는 공명음 ("챙!!")
+            playParry() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const freqs = [1180, 1760, 2640, 3520];
+                freqs.forEach((f, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+                    osc.frequency.setValueAtTime(f, now);
+                    osc.frequency.exponentialRampToValueAtTime(f * 0.96, now + 0.45);
+
+                    gain.gain.setValueAtTime(0.24 / (idx + 1), now);
+                    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.45);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.45);
+                });
+            }
+
+            // 피격 타격음
+            playHit(isCounter = false) {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(isCounter ? 220 : 160, now);
+                osc.frequency.exponentialRampToValueAtTime(38, now + 0.22);
+
+                gain.gain.setValueAtTime(0.4, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.22);
+            }
+
+            // 발걸음 / 대시 효과음
+            playStep() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(110, now);
+                osc.frequency.exponentialRampToValueAtTime(45, now + 0.05);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            }
+        }
+
+        const sfx = new SoundFX();
+
+        /**
+         * ============================================================================
+         * 2. 게임 상수 및 밸런스 설정
+         * ============================================================================
+         */
+        const ARENA_WIDTH = 1000;       // 논리적 1D 경기장 가로 길이
+        const MIN_SEPARATION = 68;      // 두 캐릭터가 겹치지 않는 최소 거리
+        const ATTACK_RANGE = 158;       // 검 공격 유효 사거리
+        const MOVE_SPEED = 430;         // 초당 이동 속도
+
+        // 프레임/시간 기반 전투 판정 (초 단위) - 반응속도 게임의 핵심 타이밍
+        const TIMING = {
+            WINDUP: 0.27,               // 공격 준비 동작 시간 (270ms: 보고 반응할 수 있는 핵심 시간!)
+            ACTIVE: 0.08,               // 실제 검격 판정 지속 시간 (80ms)
+            RECOVERY: 0.34,             // 공격 후 딜레이 (340ms)
+            PARRY_ACTIVE: 0.34,         // 패링 성공 판정 지속 시간 (칼끝이 빛나자마자 눌러도 공격 시점까지 판정 유지!)
+            PARRY_RECOVERY: 0.36,       // 패링 실패 시 무방비 후딜레이 (360ms - 남발 방지)
+            STUN_PARRIED: 0.52,         // 패링 당했을 때 경직 시간 (확정 반격 기회)
+            STUN_HIT: 0.28,             // 피격 시 경직 시간
+            PARRY_COOLDOWN: 0.12        // 패링 종료 후 재사용 대기
+        };
+
+        const AI_PROFILES = {
+            easy: {
+                name: 'AI [입문]',
+                reactionDelay: 0.25,    // 반응 속도 느림
+                parryChance: 0.32,      // 패링 확률 낮음
+                attackFreq: 1.3,
+                spacingAggro: 0.45
+            },
+            normal: {
+                name: 'AI [보통]',
+                reactionDelay: 0.18,
+                parryChance: 0.58,
+                attackFreq: 0.95,
+                spacingAggro: 0.65
+            },
+            hard: {
+                name: 'AI [고수]',
+                reactionDelay: 0.12,
+                parryChance: 0.78,
+                attackFreq: 0.72,
+                spacingAggro: 0.82
+            },
+            master: {
+                name: 'AI [달인]',
+                reactionDelay: 0.075,   // 초인적 반응속도
+                parryChance: 0.90,
+                attackFreq: 0.58,
+                spacingAggro: 0.92
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 3. 플레이어(검사) 클래스 정의
+         * ============================================================================
+         */
+        class Fighter {
+            constructor(id, name, color, accentColor, facing) {
+                this.id = id;
+                this.name = name;
+                this.color = color;
+                this.accentColor = accentColor;
+                this.facing = facing; // 1: 오른쪽 바라봄, -1: 왼쪽 바라봄
+
+                this.roundsWon = 0;
+                this.totalParries = 0;
+                this.resetForRound(facing === 1 ? 330 : 670);
+            }
+
+            resetForRound(startX) {
+                this.x = startX;
+                this.vx = 0;
+                this.hp = 100;
+                this.maxHp = 100;
+
+                // 상태 머신: 'idle' | 'windup' | 'active' | 'recovery' | 'parry_active' | 'parry_recovery' | 'stunned'
+                this.state = 'idle';
+                this.stateTimer = 0;
+                this.stateDuration = 0;
+
+                this.hasDealtDamageThisSwing = false;
+                this.parryCombo = 0;
+                this.counterBonus = false; // 패링 성공 직후 반격 보너스 여부
+                this.windupStartTime = 0;  // 반응속도 측정용 타임스탬프
+                this.parryBufferTimer = 0; // 공격 휘두르는 중 눌린 패링 선입력 버퍼
+
+                // 입력 상태 (앞/뒤 이동만 존재)
+                this.inputForward = false;
+                this.inputBackward = false;
+
+                // 시각 피드백용 변수
+                this.flashAlpha = 0;
+                this.stepCycle = 0;
+            }
+
+            canAct() {
+                return this.state === 'idle';
+            }
+
+            // 공격 준비(windup)나 후딜레이(recovery) 중에는 패링으로 즉시 캔슬 가능
+            canParry() {
+                return this.state === 'idle' || this.state === 'windup' || this.state === 'recovery';
+            }
+
+            startAttack() {
+                if (!this.canAct()) return false;
+                this.state = 'windup';
+                this.stateTimer = 0;
+                this.stateDuration = TIMING.WINDUP;
+                this.hasDealtDamageThisSwing = false;
+                this.parryBufferTimer = 0;
+                this.windupStartTime = performance.now();
+                sfx.playTelegraph();
+                return true;
+            }
+
+            startParry() {
+                // 실제 검을 휘두르는 아주 짧은 순간(active)에 눌렀다면 120ms 선입력 버퍼에 저장
+                if (this.state === 'active') {
+                    this.parryBufferTimer = 0.12;
+                    return true;
+                }
+
+                if (!this.canParry()) return false;
+
+                // 이전 공격 상태(선딜/후딜)를 즉시 캔슬하고 0ms 딜레이로 패링 활성화
+                this.state = 'parry_active';
+                this.stateTimer = 0;
+                this.stateDuration = TIMING.PARRY_ACTIVE;
+                this.hasDealtDamageThisSwing = false;
+                this.parryBufferTimer = 0;
+                this.counterBonus = false;
+                return true;
+            }
+
+            enterStun(duration, isParried = false) {
+                this.state = 'stunned';
+                this.stateTimer = 0;
+                this.stateDuration = duration;
+                this.parryBufferTimer = 0;
+                this.counterBonus = false;
+                this.flashAlpha = 1;
+                // 뒤로 밀려남 (넉백)
+                this.x -= this.facing * (isParried ? 42 : 28);
+            }
+
+            update(dt) {
+                if (this.flashAlpha > 0) {
+                    this.flashAlpha = Math.max(0, this.flashAlpha - dt * 4);
+                }
+
+                if (this.parryBufferTimer > 0) {
+                    this.parryBufferTimer = Math.max(0, this.parryBufferTimer - dt);
+                }
+
+                // 상태 타이머 진행 및 전이
+                if (this.state !== 'idle') {
+                    this.stateTimer += dt;
+
+                    if (this.state === 'windup' && this.stateTimer >= this.stateDuration) {
+                        // 준비 동작 완료 -> 실제 공격 판정 돌입!
+                        this.state = 'active';
+                        this.stateTimer = 0;
+                        this.stateDuration = TIMING.ACTIVE;
+                        // 공격 시 살짝 전진 스텝
+                        this.x += this.facing * 26;
+                        sfx.playSwing();
+                    } else if (this.state === 'active' && this.stateTimer >= this.stateDuration) {
+                        // 공격 판정 종료 -> 선입력된 패링이 있다면 후딜레이를 건너뛰고 즉시 패링 발동!
+                        if (this.parryBufferTimer > 0) {
+                            this.parryBufferTimer = 0;
+                            this.state = 'parry_active';
+                            this.stateTimer = 0;
+                            this.stateDuration = TIMING.PARRY_ACTIVE;
+                            this.counterBonus = false;
+                        } else {
+                            this.state = 'recovery';
+                            this.stateTimer = 0;
+                            this.stateDuration = TIMING.RECOVERY;
+                            this.counterBonus = false;
+                        }
+                    } else if (this.state === 'recovery' && this.stateTimer >= this.stateDuration) {
+                        this.state = 'idle';
+                    } else if (this.state === 'parry_active' && this.stateTimer >= this.stateDuration) {
+                        // 패링 유지 시간 종료 -> 실패 후딜레이
+                        this.state = 'parry_recovery';
+                        this.stateTimer = 0;
+                        this.stateDuration = TIMING.PARRY_RECOVERY;
+                    } else if (this.state === 'parry_recovery' && this.stateTimer >= this.stateDuration) {
+                        this.state = 'idle';
+                    } else if (this.state === 'stunned' && this.stateTimer >= this.stateDuration) {
+                        this.state = 'idle';
+                    }
+                }
+
+                // 오직 앞과 뒤로만 이동 처리 (idle 상태일 때만 자유 이동)
+                this.vx = 0;
+                if (this.state === 'idle') {
+                    let moveDir = 0;
+                    if (this.inputForward) moveDir += this.facing;
+                    if (this.inputBackward) moveDir -= this.facing;
+
+                    if (moveDir !== 0) {
+                        // 후퇴는 전진보다 약간 느리게 설정하여 긴장감 유지
+                        const isAdvancing = moveDir === this.facing;
+                        const speed = isAdvancing ? MOVE_SPEED : MOVE_SPEED * 0.84;
+                        this.vx = moveDir * speed;
+                        this.x += this.vx * dt;
+
+                        const prevCycle = Math.floor(this.stepCycle);
+                        this.stepCycle += dt * 11;
+                        if (Math.floor(this.stepCycle) > prevCycle) {
+                            sfx.playStep();
+                        }
+                    } else {
+                        this.stepCycle = 0;
+                    }
+                }
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 4. 메인 게임 엔진 및 전투 판정 로직
+         * ============================================================================
+         */
+        class DuelGame {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+
+                this.mode = 'ai';           // 'ai' | 'pvp'
+                this.difficulty = 'normal'; // 'easy' | 'normal' | 'hard' | 'master'
+                this.gameState = 'menu';    // 'menu' | 'countdown' | 'fighting' | 'round_end' | 'match_end'
+                this.roundsToWin = 3;
+                this.currentRound = 1;
+
+                this.p1 = new Fighter(1, '청룡 검사', '#06b6d4', '#67e8f9', 1);
+                this.p2 = new Fighter(2, 'AI [보통]', '#f43f5e', '#fda4af', -1);
+
+                // 히트스톱(타격 경직) 및 카메라 흔들림
+                this.hitstopTimer = 0;
+                this.shakeIntensity = 0;
+                this.particles = [];
+                this.floatingTexts = [];
+                this.slashEffects = [];
+
+                // 통계
+                this.bestReactionMs = Infinity;
+
+                // AI 사고 타이머
+                this.aiDecisionTimer = 0;
+                this.aiReactionQueue = null;
+
+                // 온라인 멀티플레이어 매니저
+                this.online = new OnlineManager(this);
+                this.onlineRole = null; // 'host' | 'guest'
+
+                this.lastTime = performance.now();
+                this.bindEvents();
+                this.resizeCanvas();
+                window.addEventListener('resize', () => this.resizeCanvas());
+            }
+
+            serializeFighter(f) {
+                return {
+                    x: f.x,
+                    vx: f.vx,
+                    hp: f.hp,
+                    state: f.state,
+                    stateTimer: f.stateTimer,
+                    stateDuration: f.stateDuration,
+                    roundsWon: f.roundsWon,
+                    parryCombo: f.parryCombo,
+                    totalParries: f.totalParries,
+                    counterBonus: f.counterBonus
+                };
+            }
+
+            applyFighterSnapshot(f, snap) {
+                if (!snap) return;
+                if (snap.state === 'windup' && f.state !== 'windup') sfx.playTelegraph();
+                if (snap.state === 'active' && f.state !== 'active') sfx.playSwing();
+                if (snap.state === 'stunned' && f.state !== 'stunned') {
+                    sfx.playHit(false);
+                    this.spawnSparks(f.x, -20, '#fbbf24', 18);
+                }
+                if (snap.hp < f.hp) {
+                    this.addFloatingText(f.x, -95, `-${f.hp - snap.hp}`, '#ef4444');
+                }
+                if (snap.totalParries > f.totalParries) {
+                    sfx.playParry();
+                    this.addFloatingText(f.x, -115, '완벽 패링!', '#fbbf24');
+                }
+
+                f.x = snap.x;
+                f.vx = snap.vx;
+                f.hp = snap.hp;
+                f.state = snap.state;
+                f.stateTimer = snap.stateTimer;
+                f.stateDuration = snap.stateDuration;
+                f.roundsWon = snap.roundsWon;
+                f.parryCombo = snap.parryCombo;
+                f.totalParries = snap.totalParries;
+                f.counterBonus = snap.counterBonus;
+            }
+
+            startOnlineMatch(role) {
+                sfx.init();
+                this.mode = 'online';
+                this.onlineRole = role;
+                this.currentRound = 1;
+                this.p1.roundsWon = 0;
+                this.p2.roundsWon = 0;
+                this.p1.totalParries = 0;
+                this.p2.totalParries = 0;
+                this.bestReactionMs = Infinity;
+
+                document.getElementById('p1-name').textContent = role === 'host' ? '나 (방장 1P)' : '상대방 (방장 1P)';
+                document.getElementById('p2-name').textContent = role === 'guest' ? '나 (참가 2P)' : '상대방 (참가 2P)';
+
+                const pad1p = document.getElementById('pad-1p');
+                const pad2p = document.getElementById('pad-2p');
+                pad2p.classList.add('hidden');
+                pad2p.classList.remove('grid');
+                pad1p.classList.remove('hidden');
+
+                document.getElementById('menu-modal').classList.add('hidden');
+                document.getElementById('gameover-modal').classList.add('hidden');
+
+                this.updateRoundDots();
+                if (role === 'host') {
+                    this.startRound();
+                } else {
+                    this.p1.resetForRound(320);
+                    this.p2.resetForRound(680);
+                    this.gameState = 'countdown';
+                    this.showBanner('온라인 결투!', '방장의 신호에 맞춰 시작합니다');
+                }
+            }
+
+            applyRemoteState(remote) {
+                if (!remote) return;
+                if (this.gameState === 'countdown' && remote.gameState === 'fighting') {
+                    this.showBanner('결투 시작!', 'FIGHT!');
+                    sfx.playParry();
+                    setTimeout(() => this.hideBanner(), 550);
+                }
+                if (this.currentRound !== remote.currentRound) {
+                    this.currentRound = remote.currentRound;
+                    document.getElementById('round-indicator').textContent = `ROUND ${this.currentRound}`;
+                }
+
+                this.applyFighterSnapshot(this.p1, remote.p1);
+                this.applyFighterSnapshot(this.p2, remote.p2);
+                this.updateRoundDots();
+                this.updateHUD();
+
+                if (remote.gameState === 'match_end' && this.gameState !== 'match_end') {
+                    const winner = this.p1.roundsWon >= this.roundsToWin ? this.p1 : this.p2;
+                    this.showBanner(`${winner.name} 최종 승리!`, 'VICTORY');
+                    setTimeout(() => {
+                        this.hideBanner();
+                        this.showMatchResults(winner);
+                    }, 1500);
+                }
+                this.gameState = remote.gameState;
+            }
+
+            resizeCanvas() {
+                const wrapper = document.getElementById('canvas-wrapper');
+                const dpr = window.devicePixelRatio || 1;
+                this.canvas.width = wrapper.clientWidth * dpr;
+                this.canvas.height = wrapper.clientHeight * dpr;
+                this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                this.viewWidth = wrapper.clientWidth;
+                this.viewHeight = wrapper.clientHeight;
+            }
+
+            startMatch() {
+                sfx.init();
+                this.currentRound = 1;
+                this.p1.roundsWon = 0;
+                this.p2.roundsWon = 0;
+                this.p1.totalParries = 0;
+                this.p2.totalParries = 0;
+                this.bestReactionMs = Infinity;
+
+                document.getElementById('p1-name').textContent = this.mode === 'pvp' ? '1P 검사' : '청룡 검사';
+                document.getElementById('p2-name').textContent = this.mode === 'pvp' ? '2P 검사' : AI_PROFILES[this.difficulty].name;
+
+                // 컨트롤 패드 전환
+                const pad1p = document.getElementById('pad-1p');
+                const pad2p = document.getElementById('pad-2p');
+                if (this.mode === 'pvp') {
+                    pad1p.classList.add('hidden');
+                    pad2p.classList.remove('hidden');
+                    pad2p.classList.add('grid');
+                } else {
+                    pad2p.classList.add('hidden');
+                    pad2p.classList.remove('grid');
+                    pad1p.classList.remove('hidden');
+                }
+
+                document.getElementById('menu-modal').classList.add('hidden');
+                document.getElementById('gameover-modal').classList.add('hidden');
+
+                this.updateRoundDots();
+                this.startRound();
+            }
+
+            startRound() {
+                this.p1.resetForRound(320);
+                this.p2.resetForRound(680);
+                this.particles = [];
+                this.floatingTexts = [];
+                this.slashEffects = [];
+                this.aiReactionQueue = null;
+                this.aiDecisionTimer = 0.25;
+
+                document.getElementById('round-indicator').textContent = `ROUND ${this.currentRound}`;
+                this.updateHUD();
+
+                this.gameState = 'countdown';
+                this.showBanner(`ROUND ${this.currentRound}`, '상대의 칼끝이 빛날 때 패링하세요!');
+
+                setTimeout(() => {
+                    if (this.gameState !== 'countdown') return;
+                    this.showBanner('결투 시작!', 'FIGHT!');
+                    sfx.playParry();
+                    this.gameState = 'fighting';
+                    setTimeout(() => this.hideBanner(), 550);
+                }, 1100);
+            }
+
+            showBanner(mainText, subText = '') {
+                const mainEl = document.getElementById('banner-main');
+                const subEl = document.getElementById('banner-sub');
+                mainEl.textContent = mainText;
+                subEl.textContent = subText;
+                mainEl.classList.remove('opacity-0', 'scale-75');
+                mainEl.classList.add('opacity-100', 'scale-100');
+                subEl.classList.remove('opacity-0');
+                subEl.classList.add('opacity-100');
+            }
+
+            hideBanner() {
+                const mainEl = document.getElementById('banner-main');
+                const subEl = document.getElementById('banner-sub');
+                mainEl.classList.remove('opacity-100', 'scale-100');
+                mainEl.classList.add('opacity-0', 'scale-75');
+                subEl.classList.remove('opacity-100');
+                subEl.classList.add('opacity-0');
+            }
+
+            // 전투 상호작용 및 히트박스/패링 판정 처리
+            resolveCombat() {
+                const dist = Math.abs(this.p2.x - this.p1.x);
+
+                // 0. 패링 최우선 판정: 한쪽이 패링 활성 상태이고 상대가 공격 중이면 격돌/피격보다 먼저 패링 성공 처리
+                if (this.p1.state === 'parry_active' && this.p2.state === 'active' && !this.p2.hasDealtDamageThisSwing) {
+                    this.checkSingleAttack(this.p2, this.p1, dist);
+                    return;
+                }
+                if (this.p2.state === 'parry_active' && this.p1.state === 'active' && !this.p1.hasDealtDamageThisSwing) {
+                    this.checkSingleAttack(this.p1, this.p2, dist);
+                    return;
+                }
+
+                // 1. 양쪽 모두 동시에 공격 판정('active')이 겹쳤을 때 -> 칼날 격돌(CLASH)!
+                if (this.p1.state === 'active' && this.p2.state === 'active' &&
+                    !this.p1.hasDealtDamageThisSwing && !this.p2.hasDealtDamageThisSwing &&
+                    dist <= ATTACK_RANGE + 15) {
+                    this.p1.hasDealtDamageThisSwing = true;
+                    this.p2.hasDealtDamageThisSwing = true;
+                    this.p1.state = 'recovery';
+                    this.p1.stateTimer = 0;
+                    this.p1.stateDuration = 0.22;
+                    this.p2.state = 'recovery';
+                    this.p2.stateTimer = 0;
+                    this.p2.stateDuration = 0.22;
+
+                    this.p1.x -= 35;
+                    this.p2.x += 35;
+
+                    const midX = (this.p1.x + this.p2.x) / 2;
+                    this.spawnSparks(midX, 0, '#ffffff', 28);
+                    this.addFloatingText(midX, -90, '검격 상쇄! CLASH!', '#e4e4e7');
+                    sfx.playParry();
+                    this.triggerHitstop(0.11, 12);
+                    return;
+                }
+
+                // 2. P1의 공격 판정 검사
+                this.checkSingleAttack(this.p1, this.p2, dist);
+
+                // 3. P2의 공격 판정 검사
+                this.checkSingleAttack(this.p2, this.p1, dist);
+            }
+
+            checkSingleAttack(attacker, defender, dist) {
+                if (attacker.state !== 'active' || attacker.hasDealtDamageThisSwing) return;
+                if (dist > ATTACK_RANGE) return;
+
+                attacker.hasDealtDamageThisSwing = true;
+                const contactX = (attacker.x + defender.x) / 2;
+
+                // 방어자가 패링 활성화('parry_active') 상태라면 패링 성공!
+                if (defender.state === 'parry_active') {
+                    // 반응속도 측정 (공격 준비 시작 ~ 패링 성공 시점)
+                    if (attacker.windupStartTime > 0) {
+                        const reactionMs = Math.round(performance.now() - attacker.windupStartTime);
+                        if (defender.id === 1 && reactionMs > 40 && reactionMs < this.bestReactionMs) {
+                            this.bestReactionMs = reactionMs;
+                        }
+                        this.addFloatingText(defender.x, -115, `패링! (${reactionMs}ms)`, '#fbbf24');
+                    } else {
+                        this.addFloatingText(defender.x, -115, '완벽 패링!', '#fbbf24');
+                    }
+
+                    // 패링 성공 보상: 방어자는 즉시 행동 가능 + 반격 보너스 활성화, 공격자는 경직!
+                    defender.state = 'idle';
+                    defender.counterBonus = true;
+                    defender.parryCombo += 1;
+                    defender.totalParries += 1;
+
+                    attacker.parryCombo = 0;
+                    attacker.enterStun(TIMING.STUN_PARRIED, true);
+
+                    sfx.playParry();
+                    this.spawnSparks(contactX, -20, '#fbbf24', 36);
+                    this.triggerHitstop(0.13, 15);
+                } else {
+                    // 패링 실패 -> 데미지 적중!
+                    const isCounter = attacker.counterBonus || defender.state === 'parry_recovery' || defender.state === 'windup';
+                    const damage = isCounter ? 34 : 22;
+
+                    defender.hp = Math.max(0, defender.hp - damage);
+                    defender.parryCombo = 0;
+                    attacker.counterBonus = false;
+
+                    defender.enterStun(TIMING.STUN_HIT, false);
+
+                    sfx.playHit(isCounter);
+                    this.spawnSparks(defender.x, -20, attacker.color, 22);
+                    this.addFloatingText(
+                        defender.x,
+                        -95,
+                        isCounter ? `카운터 치명타! -${damage}` : `-${damage}`,
+                        isCounter ? '#f97316' : '#ef4444'
+                    );
+                    this.triggerHitstop(isCounter ? 0.11 : 0.07, isCounter ? 16 : 9);
+
+                    // KO 판정
+                    if (defender.hp <= 0) {
+                        this.handleRoundWin(attacker);
+                    }
+                }
+            }
+
+            handleRoundWin(winner) {
+                this.gameState = 'round_end';
+                winner.roundsWon += 1;
+                this.updateRoundDots();
+                this.updateHUD();
+
+                if (winner.roundsWon >= this.roundsToWin) {
+                    this.gameState = 'match_end';
+                    this.showBanner(`${winner.name} 최종 승리!`, 'VICTORY');
+                    setTimeout(() => {
+                        this.hideBanner();
+                        this.showMatchResults(winner);
+                    }, 1500);
+                } else {
+                    this.showBanner('K.O.!', `${winner.name} 라운드 승리`);
+                    this.currentRound += 1;
+                    setTimeout(() => {
+                        this.startRound();
+                    }, 1600);
+                }
+            }
+
+            showMatchResults(winner) {
+                document.getElementById('winner-title').textContent = `${winner.name} 승리!`;
+                document.getElementById('stat-p1-parry').textContent = `${this.p1.totalParries}회`;
+                document.getElementById('stat-p2-parry').textContent = `${this.p2.totalParries}회`;
+                document.getElementById('stat-best-reaction').textContent =
+                    this.bestReactionMs === Infinity ? '- ms' : `${this.bestReactionMs} ms`;
+                document.getElementById('stat-final-score').textContent = `${this.p1.roundsWon} : ${this.p2.roundsWon}`;
+                document.getElementById('gameover-modal').classList.remove('hidden');
+            }
+
+            triggerHitstop(duration, shake) {
+                this.hitstopTimer = duration;
+                this.shakeIntensity = shake;
+            }
+
+            /**
+             * ============================================================================
+             * 5. AI 인공지능 로직 (난이도별 반응속도 & 간격 조절)
+             * ============================================================================
+             */
+            updateAI(dt) {
+                if (this.mode !== 'ai' || this.gameState !== 'fighting') return;
+
+                const profile = AI_PROFILES[this.difficulty];
+                const dist = Math.abs(this.p2.x - this.p1.x);
+
+                // 1. P1이 공격 준비('windup')에 들어갔을 때 AI의 반응속도 패링/후퇴 큐 처리
+                if (this.p1.state === 'windup' && dist <= ATTACK_RANGE + 25) {
+                    if (!this.aiReactionQueue) {
+                        // 난이도에 따른 반응 지연시간 설정 (+ 약간의 인간적 오차)
+                        const jitter = (Math.random() - 0.5) * 0.04;
+                        const delay = Math.max(0.05, profile.reactionDelay + jitter);
+                        const willParry = Math.random() < profile.parryChance;
+                        this.aiReactionQueue = {
+                            timer: delay,
+                            action: willParry ? 'parry' : 'retreat'
+                        };
+                    }
+                } else if (this.p1.state !== 'windup') {
+                    this.aiReactionQueue = null;
+                }
+
+                // 반응 타이머 실행
+                if (this.aiReactionQueue) {
+                    this.aiReactionQueue.timer -= dt;
+                    if (this.aiReactionQueue.timer <= 0) {
+                        if (this.aiReactionQueue.action === 'parry') {
+                            this.p2.inputForward = false;
+                            this.p2.inputBackward = false;
+                            this.p2.startParry();
+                        } else {
+                            this.p2.inputForward = false;
+                            this.p2.inputBackward = true;
+                        }
+                        this.aiReactionQueue = null;
+                        return;
+                    }
+                }
+
+                // 2. 일반 간격 싸움 및 공격 판단
+                this.aiDecisionTimer -= dt;
+                if (this.aiDecisionTimer <= 0) {
+                    this.aiDecisionTimer = 0.14 + Math.random() * 0.12;
+
+                    if (!this.p2.canAct()) return;
+
+                    // P1이 패링 실패 후딜레이거나 스턴 중이면 즉시 공격!
+                    if ((this.p1.state === 'parry_recovery' || this.p1.state === 'stunned') && dist <= ATTACK_RANGE + 40) {
+                        this.p2.inputForward = false;
+                        this.p2.inputBackward = false;
+                        this.p2.startAttack();
+                        return;
+                    }
+
+                    // 사거리 안일 때 공격 또는 훼이크 후퇴
+                    if (dist <= ATTACK_RANGE - 10) {
+                        if (Math.random() < 0.55) {
+                            this.p2.inputForward = false;
+                            this.p2.inputBackward = false;
+                            this.p2.startAttack();
+                        } else {
+                            // 간격 벌리기
+                            this.p2.inputForward = false;
+                            this.p2.inputBackward = true;
+                        }
+                    } else if (dist > ATTACK_RANGE + 30) {
+                        // 사거리 밖이면 전진
+                        this.p2.inputForward = Math.random() < profile.spacingAggro;
+                        this.p2.inputBackward = !this.p2.inputForward && Math.random() < 0.2;
+                    } else {
+                        // 아슬아슬한 경계선 거리: 전진하거나 기습 공격
+                        if (Math.random() < 0.35) {
+                            this.p2.startAttack();
+                        } else {
+                            this.p2.inputForward = true;
+                            this.p2.inputBackward = false;
+                        }
+                    }
+                }
+            }
+
+            /**
+             * ============================================================================
+             * 6. 메인 업데이트 및 캔버스 렌더링
+             * ============================================================================
+             */
+            update(dt) {
+                // 히트스톱 중에는 화면 흔들림과 파티클만 미세하게 갱신하고 게임 로직 정지
+                if (this.hitstopTimer > 0) {
+                    this.hitstopTimer -= dt;
+                    this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 40);
+                    return;
+                }
+
+                if (this.shakeIntensity > 0) {
+                    this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 50);
+                }
+
+                if (this.gameState === 'fighting') {
+                    // 온라인 참가자(게스트)는 방장이 동기화해 준 물리 상태를 부드럽게 보간
+                    if (this.mode === 'online' && this.onlineRole === 'guest') {
+                        this.p1.x += this.p1.vx * dt * 0.45;
+                        this.p2.x += this.p2.vx * dt * 0.45;
+                        this.updateHUD();
+                    } else {
+                        this.updateAI(dt);
+                        this.p1.update(dt);
+                        this.p2.update(dt);
+
+                        // 경기장 좌우 벽 충돌 및 두 검사 간 최소 거리 유지
+                        this.p1.x = Math.max(85, Math.min(ARENA_WIDTH - 85 - MIN_SEPARATION, this.p1.x));
+                        this.p2.x = Math.max(85 + MIN_SEPARATION, Math.min(ARENA_WIDTH - 85, this.p2.x));
+
+                        if (this.p2.x - this.p1.x < MIN_SEPARATION) {
+                            const mid = (this.p1.x + this.p2.x) / 2;
+                            this.p1.x = mid - MIN_SEPARATION / 2;
+                            this.p2.x = mid + MIN_SEPARATION / 2;
+                        }
+
+                        this.resolveCombat();
+                        this.updateHUD();
+                    }
+                }
+
+                if (this.mode === 'online' && this.onlineRole === 'host') {
+                    this.online.syncHostState(performance.now());
+                }
+
+                // 파티클 업데이트
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i];
+                    p.x += p.vx * dt;
+                    p.y += p.vy * dt;
+                    p.vy += 450 * dt; // 중력
+                    p.life -= dt;
+                    if (p.life <= 0) this.particles.splice(i, 1);
+                }
+
+                // 떠오르는 전투 텍스트 업데이트
+                for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+                    const ft = this.floatingTexts[i];
+                    ft.y -= 55 * dt;
+                    ft.life -= dt;
+                    if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+                }
+            }
+
+            spawnSparks(arenaX, offsetY, color, count) {
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 120 + Math.random() * 480;
+                    this.particles.push({
+                        x: arenaX,
+                        y: offsetY,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed - 120,
+                        color: i % 3 === 0 ? '#ffffff' : color,
+                        size: 2 + Math.random() * 4,
+                        life: 0.25 + Math.random() * 0.3,
+                        maxLife: 0.55
+                    });
+                }
+            }
+
+            addFloatingText(arenaX, offsetY, text, color) {
+                this.floatingTexts.push({
+                    x: arenaX,
+                    y: offsetY,
+                    text,
+                    color,
+                    life: 0.85,
+                    maxLife: 0.85
+                });
+            }
+
+            render() {
+                const ctx = this.ctx;
+                const w = this.viewWidth;
+                const h = this.viewHeight;
+
+                ctx.clearRect(0, 0, w, h);
+
+                // 1D 논리 좌표를 화면 해상도에 맞춰 스케일링
+                const scale = Math.min(w / ARENA_WIDTH, h / 460);
+                const offsetX = (w - ARENA_WIDTH * scale) / 2;
+                const floorY = h * 0.68;
+
+                ctx.save();
+
+                // 카메라 흔들림 적용
+                if (this.shakeIntensity > 0) {
+                    const sx = (Math.random() - 0.5) * this.shakeIntensity;
+                    const sy = (Math.random() - 0.5) * this.shakeIntensity;
+                    ctx.translate(sx, sy);
+                }
+
+                // 배경 도장 분위기 (미니멀 수묵/네온 아레나)
+                const bgGrad = ctx.createRadialGradient(w / 2, floorY - 60, 30, w / 2, floorY - 60, w * 0.65);
+                bgGrad.addColorStop(0, '#18181b');
+                bgGrad.addColorStop(1, '#09090b');
+                ctx.fillStyle = bgGrad;
+                ctx.fillRect(0, 0, w, h);
+
+                // 배경 은은한 붉은 달(보름달) 실루엣
+                ctx.beginPath();
+                ctx.arc(w / 2, floorY - 125 * scale, 105 * scale, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(244, 63, 94, 0.06)';
+                ctx.fill();
+
+                // 1D 결투 레인(바닥) 그리기
+                const leftEdge = offsetX + 60 * scale;
+                const rightEdge = offsetX + (ARENA_WIDTH - 60) * scale;
+
+                // 바닥 면
+                ctx.fillStyle = '#121215';
+                ctx.fillRect(0, floorY, w, h - floorY);
+
+                // 바닥 중심선 및 거리 눈금
+                ctx.strokeStyle = '#3f3f46';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(leftEdge, floorY);
+                ctx.lineTo(rightEdge, floorY);
+                ctx.stroke();
+
+                // 1D 거리 눈금 표시 (간격 파악 용이)
+                ctx.strokeStyle = '#27272a';
+                ctx.lineWidth = 1.5;
+                for (let x = 100; x <= ARENA_WIDTH - 100; x += 50) {
+                    const sx = offsetX + x * scale;
+                    ctx.beginPath();
+                    ctx.moveTo(sx, floorY);
+                    ctx.lineTo(sx, floorY + (x % 100 === 0 ? 14 : 7));
+                    ctx.stroke();
+                }
+
+                // 사거리 인디케이터 (두 검사가 유효 사거리 안에 들어오면 바닥 선이 빛남)
+                const dist = Math.abs(this.p2.x - this.p1.x);
+                const inRange = dist <= ATTACK_RANGE;
+                const p1ScreenX = offsetX + this.p1.x * scale;
+                const p2ScreenX = offsetX + this.p2.x * scale;
+
+                ctx.strokeStyle = inRange ? 'rgba(251, 191, 36, 0.7)' : 'rgba(113, 113, 122, 0.25)';
+                ctx.lineWidth = inRange ? 4 : 2;
+                ctx.beginPath();
+                ctx.moveTo(p1ScreenX, floorY);
+                ctx.lineTo(p2ScreenX, floorY);
+                ctx.stroke();
+
+                // 검사 캐릭터 렌더링
+                this.drawFighter(ctx, this.p1, p1ScreenX, floorY, scale);
+                this.drawFighter(ctx, this.p2, p2ScreenX, floorY, scale);
+
+                // 파티클 렌더링
+                for (const p of this.particles) {
+                    const px = offsetX + p.x * scale;
+                    const py = floorY + p.y * scale;
+                    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(px, py, p.size * scale, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.globalAlpha = 1;
+
+                // 떠오르는 전투 알림 텍스트 렌더링
+                ctx.textAlign = 'center';
+                for (const ft of this.floatingTexts) {
+                    const tx = offsetX + ft.x * scale;
+                    const ty = floorY + ft.y * scale;
+                    ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.5);
+                    ctx.font = `900 ${Math.round(16 * scale)}px "Noto Sans KR", sans-serif`;
+                    ctx.fillStyle = '#09090b';
+                    ctx.fillText(ft.text, tx + 2, ty + 2);
+                    ctx.fillStyle = ft.color;
+                    ctx.fillText(ft.text, tx, ty);
+                }
+                ctx.globalAlpha = 1;
+
+                ctx.restore();
+            }
+
+            drawFighter(ctx, f, sx, floorY, scale) {
+                ctx.save();
+                ctx.translate(sx, floorY);
+
+                // 반격 버프 보유 시 발밑 오라 표시
+                if (f.counterBonus) {
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, 34 * scale, 9 * scale, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+                    ctx.fill();
+                }
+
+                // 발걸음 바운스
+                const bob = f.vx !== 0 ? Math.abs(Math.sin(f.stepCycle)) * 6 * scale : 0;
+                const lean = f.vx * 0.00035; // 이동 방향 기울기
+
+                ctx.translate(0, -bob);
+                ctx.rotate(lean);
+
+                // 캐릭터 몸체 색상 (상태에 따른 시각적 피드백!)
+                let bodyColor = f.color;
+                if (f.state === 'stunned') {
+                    bodyColor = '#71717a'; // 경직 시 회색빛
+                } else if (f.state === 'parry_recovery') {
+                    bodyColor = '#a16207'; // 패링 후딜레이 어두운 황색
+                }
+
+                // 머리 & 도복 실루엣 (스타일리시한 검객 형태)
+                ctx.fillStyle = bodyColor;
+                ctx.shadowColor = bodyColor;
+                ctx.shadowBlur = f.state === 'parry_active' ? 22 : 10;
+
+                // 다리 스탠스
+                const stride = f.vx !== 0 ? Math.sin(f.stepCycle) * 12 * scale : 10 * scale;
+                ctx.strokeStyle = bodyColor;
+                ctx.lineWidth = 7 * scale;
+                ctx.lineCap = 'round';
+
+                ctx.beginPath();
+                ctx.moveTo(-4 * scale, -34 * scale);
+                ctx.lineTo(-stride, 0);
+                ctx.moveTo(4 * scale, -34 * scale);
+                ctx.lineTo(stride, 0);
+                ctx.stroke();
+
+                // 몸통
+                ctx.beginPath();
+                ctx.roundRect(-14 * scale, -76 * scale, 28 * scale, 45 * scale, 8 * scale);
+                ctx.fill();
+
+                // 머리
+                ctx.beginPath();
+                ctx.arc(0, -90 * scale, 13 * scale, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 머리띠 휘날림
+                ctx.strokeStyle = f.accentColor;
+                ctx.lineWidth = 3 * scale;
+                ctx.beginPath();
+                ctx.moveTo(-f.facing * 8 * scale, -92 * scale);
+                ctx.lineTo(-f.facing * 26 * scale, (-88 + Math.sin(performance.now() * 0.01) * 4) * scale);
+                ctx.stroke();
+
+                ctx.shadowBlur = 0;
+
+                // 상태별 검 및 패링 이펙트 그리기
+                const dir = f.facing;
+
+                if (f.state === 'windup') {
+                    // [중요] 공격 준비 동작: 검을 뒤로 젖히고 강렬한 붉은/백색 섬광 텔레그래프!
+                    const progress = f.stateTimer / f.stateDuration;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 5 * scale;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -56 * scale);
+                    ctx.lineTo(-dir * 48 * scale, -88 * scale);
+                    ctx.stroke();
+
+                    // 칼끝 섬광 (반응속도 게임의 핵심 시각 신호!)
+                    const flashSize = (10 + progress * 16) * scale;
+                    ctx.fillStyle = '#fb7185';
+                    ctx.beginPath();
+                    ctx.arc(-dir * 48 * scale, -88 * scale, flashSize, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.arc(-dir * 48 * scale, -88 * scale, flashSize * 0.5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                } else if (f.state === 'active') {
+                    // 실제 공격 베기 궤적 (사거리 전체를 가르는 초승달 검기)
+                    ctx.fillStyle = f.counterBonus ? 'rgba(251, 191, 36, 0.45)' : 'rgba(244, 63, 94, 0.38)';
+                    ctx.beginPath();
+                    ctx.moveTo(0, -60 * scale);
+                    ctx.quadraticCurveTo(dir * ATTACK_RANGE * 0.7 * scale, -110 * scale, dir * ATTACK_RANGE * scale, -45 * scale);
+                    ctx.quadraticCurveTo(dir * ATTACK_RANGE * 0.65 * scale, -25 * scale, 0, -50 * scale);
+                    ctx.fill();
+
+                    // 검날 직선
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 6 * scale;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -55 * scale);
+                    ctx.lineTo(dir * ATTACK_RANGE * scale, -48 * scale);
+                    ctx.stroke();
+
+                } else if (f.state === 'parry_active') {
+                    // 패링 자세: 전방에 황금빛 방어 호(Arc) 전개!
+                    ctx.strokeStyle = '#fbbf24';
+                    ctx.lineWidth = 6 * scale;
+                    ctx.beginPath();
+                    ctx.arc(dir * 16 * scale, -56 * scale, 44 * scale, dir === 1 ? -0.9 : Math.PI - 0.9, dir === 1 ? 0.9 : Math.PI + 0.9);
+                    ctx.stroke();
+
+                    // 세워 든 검
+                    ctx.strokeStyle = '#fef08a';
+                    ctx.lineWidth = 5 * scale;
+                    ctx.beginPath();
+                    ctx.moveTo(dir * 16 * scale, -22 * scale);
+                    ctx.lineTo(dir * 22 * scale, -96 * scale);
+                    ctx.stroke();
+
+                } else if (f.state === 'stunned') {
+                    // 경직 상태: 머리 위 회전 별/경직 표시
+                    ctx.fillStyle = '#fbbf24';
+                    ctx.font = `900 ${Math.round(14 * scale)}px sans-serif`;
+                    ctx.textAlign = 'center';
+                    ctx.fillText('⚡ 경직 ⚡', 0, -112 * scale);
+
+                } else {
+                    // 기본 대기(idle) 및 후딜레이 자세: 검을 전방으로 겨눔
+                    ctx.strokeStyle = '#e4e4e7';
+                    ctx.lineWidth = 4 * scale;
+                    ctx.beginPath();
+                    ctx.moveTo(dir * 8 * scale, -52 * scale);
+                    ctx.lineTo(dir * 58 * scale, -66 * scale);
+                    ctx.stroke();
+                }
+
+                ctx.restore();
+            }
+
+            /**
+             * ============================================================================
+             * 7. UI / HUD 상태 동기화 및 입력 이벤트 바인딩
+             * ============================================================================
+             */
+            updateHUD() {
+                document.getElementById('p1-hp').style.width = `${(this.p1.hp / this.p1.maxHp) * 100}%`;
+                document.getElementById('p1-hp-lag').style.width = `calc(${(this.p1.hp / this.p1.maxHp) * 100}% - 4px)`;
+                document.getElementById('p2-hp').style.width = `${(this.p2.hp / this.p2.maxHp) * 100}%`;
+                document.getElementById('p2-hp-lag').style.width = `calc(${(this.p2.hp / this.p2.maxHp) * 100}% - 4px)`;
+
+                document.getElementById('p1-parry-count').textContent = this.p1.parryCombo;
+                document.getElementById('p2-parry-count').textContent = this.p2.parryCombo;
+
+                document.getElementById('p1-status-text').textContent = this.getStateLabel(this.p1);
+                document.getElementById('p2-status-text').textContent = this.getStateLabel(this.p2);
+            }
+
+            getStateLabel(f) {
+                if (f.counterBonus) return '🔥 반격 준비됨!';
+                switch (f.state) {
+                    case 'windup': return '⚔️ 공격 준비!';
+                    case 'active': return '💥 베기!';
+                    case 'recovery': return '⏳ 공격 후딜';
+                    case 'parry_active': return '🛡️ 패링 중!';
+                    case 'parry_recovery': return '⚠️ 틈 발생';
+                    case 'stunned': return '💫 경직됨';
+                    default: return f.vx !== 0 ? '👣 이동 중' : '대기 중';
+                }
+            }
+
+            updateRoundDots() {
+                const p1Dots = document.getElementById('p1-rounds').children;
+                const p2Dots = document.getElementById('p2-rounds').children;
+
+                for (let i = 0; i < this.roundsToWin; i++) {
+                    p1Dots[i].className = i < this.p1.roundsWon
+                        ? 'w-3 h-3 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]'
+                        : 'w-3 h-3 rounded-full border border-cyan-400/50 bg-zinc-900';
+
+                    p2Dots[i].className = i < this.p2.roundsWon
+                        ? 'w-3 h-3 rounded-full bg-rose-500 shadow-[0_0_8px_#f43f5e]'
+                        : 'w-3 h-3 rounded-full border border-rose-400/50 bg-zinc-900';
+                }
+            }
+
+            bindEvents() {
+                // 모드 선택 버튼
+                document.querySelectorAll('.mode-select-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        this.mode = btn.dataset.mode;
+                        document.querySelectorAll('.mode-select-btn').forEach(b => {
+                            b.className = 'mode-select-btn py-2.5 px-2 rounded-xl font-bold text-xs md:text-sm border-2 border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 cursor-pointer';
+                        });
+                        btn.className = 'mode-select-btn py-2.5 px-2 rounded-xl font-bold text-xs md:text-sm border-2 border-cyan-500 bg-cyan-500/20 text-cyan-300 cursor-pointer';
+
+                        const diffSec = document.getElementById('ai-difficulty-section');
+                        const onlineSec = document.getElementById('online-lobby-section');
+                        const startBtn = document.getElementById('start-game-btn');
+                        const guide = document.getElementById('controls-guide');
+
+                        if (this.mode === 'ai') {
+                            diffSec.classList.remove('hidden');
+                            onlineSec.classList.add('hidden');
+                            startBtn.classList.remove('hidden');
+                            guide.innerHTML = '키보드: <strong class="text-zinc-200">[A / D]</strong> 이동 · <strong class="text-rose-400">[J 또는 W]</strong> 공격 · <strong class="text-amber-400">[K 또는 S]</strong> 패링';
+                        } else if (this.mode === 'pvp') {
+                            diffSec.classList.add('hidden');
+                            onlineSec.classList.add('hidden');
+                            startBtn.classList.remove('hidden');
+                            guide.innerHTML = '1P: <strong class="text-cyan-300">[A/D, W공격, S패링]</strong> &nbsp;|&nbsp; 2P: <strong class="text-rose-300">[◀/▶, ▲공격, ▼패링]</strong>';
+                        } else {
+                            diffSec.classList.add('hidden');
+                            onlineSec.classList.remove('hidden');
+                            startBtn.classList.add('hidden');
+                            guide.innerHTML = '방을 만들거나 친구의 5자리 코드를 입력하면 자동으로 결투가 시작됩니다!';
+                        }
+                    });
+                });
+
+                // 온라인 방 만들기 / 입장 / 코드 복사 버튼
+                document.getElementById('create-room-btn').addEventListener('click', () => {
+                    sfx.init();
+                    this.online.createRoom();
+                });
+                document.getElementById('join-room-btn').addEventListener('click', () => {
+                    sfx.init();
+                    const code = document.getElementById('room-code-input').value;
+                    this.online.joinRoom(code);
+                });
+                document.getElementById('copy-room-btn').addEventListener('click', () => {
+                    const code = document.getElementById('generated-room-code').textContent;
+                    const tempInput = document.createElement('input');
+                    tempInput.value = code;
+                    document.body.appendChild(tempInput);
+                    tempInput.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(tempInput);
+                    this.online.setStatus('코드 복사됨!', 'text-cyan-400');
+                });
+
+                // 난이도 선택 버튼
+                document.querySelectorAll('.diff-select-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        this.difficulty = btn.dataset.diff;
+                        document.querySelectorAll('.diff-select-btn').forEach(b => {
+                            b.className = 'diff-select-btn py-2 rounded-lg font-bold text-xs border border-zinc-700 bg-zinc-800 text-zinc-400 cursor-pointer';
+                        });
+                        btn.className = 'diff-select-btn py-2 rounded-lg font-bold text-xs border border-amber-500 bg-amber-500/20 text-amber-300 cursor-pointer';
+                    });
+                });
+
+                // 시작 및 메뉴 버튼
+                document.getElementById('start-game-btn').addEventListener('click', () => this.startMatch());
+                document.getElementById('rematch-btn').addEventListener('click', () => this.startMatch());
+                document.getElementById('open-menu-btn').addEventListener('click', () => {
+                    this.gameState = 'menu';
+                    document.getElementById('menu-modal').classList.remove('hidden');
+                });
+                document.getElementById('back-menu-btn').addEventListener('click', () => {
+                    this.gameState = 'menu';
+                    document.getElementById('gameover-modal').classList.add('hidden');
+                    document.getElementById('menu-modal').classList.remove('hidden');
+                });
+
+                // 키보드 입력 처리 (오직 앞/뒤 이동, 공격, 패링만 허용)
+                window.addEventListener('keydown', (e) => {
+                    if (e.repeat) return;
+                    const code = e.code;
+
+                    if (this.mode === 'online') {
+                        const myFighter = this.onlineRole === 'guest' ? this.p2 : this.p1;
+                        let action = null;
+                        if (code === 'KeyA' || code === 'ArrowLeft') myFighter.inputBackward = true;
+                        if (code === 'KeyD' || code === 'ArrowRight') myFighter.inputForward = true;
+                        if (code === 'KeyJ' || code === 'KeyW' || code === 'ArrowUp' || code === 'Space') {
+                            if (this.gameState === 'fighting') {
+                                if (this.onlineRole === 'host') myFighter.startAttack();
+                                action = 'attack';
+                            }
+                        }
+                        if (code === 'KeyK' || code === 'KeyS' || code === 'ArrowDown') {
+                            if (this.gameState === 'fighting') {
+                                if (this.onlineRole === 'host') myFighter.startParry();
+                                action = 'parry';
+                            }
+                        }
+                        if (this.onlineRole === 'guest') {
+                            this.online.sendGuestInput(myFighter.inputForward, myFighter.inputBackward, action);
+                        }
+                        return;
+                    }
+
+                    if (this.mode === 'ai') {
+                        // 1인용 모드에서는 화살표와 WASD 모두 P1이 편하게 사용 가능
+                        if (code === 'KeyA' || code === 'ArrowLeft') this.p1.inputBackward = true;
+                        if (code === 'KeyD' || code === 'ArrowRight') this.p1.inputForward = true;
+                        if (code === 'KeyJ' || code === 'KeyW' || code === 'ArrowUp' || code === 'Space') {
+                            if (this.gameState === 'fighting') this.p1.startAttack();
+                        }
+                        if (code === 'KeyK' || code === 'KeyS' || code === 'ArrowDown') {
+                            if (this.gameState === 'fighting') this.p1.startParry();
+                        }
+                    } else {
+                        // 2인용 모드: P1 (WASD), P2 (방향키)
+                        if (code === 'KeyA') this.p1.inputBackward = true;
+                        if (code === 'KeyD') this.p1.inputForward = true;
+                        if (code === 'KeyW' && this.gameState === 'fighting') this.p1.startAttack();
+                        if (code === 'KeyS' && this.gameState === 'fighting') this.p1.startParry();
+
+                        // P2는 왼쪽을 바라보므로 ArrowLeft가 전진(Forward), ArrowRight가 후퇴(Backward)
+                        if (code === 'ArrowLeft') this.p2.inputForward = true;
+                        if (code === 'ArrowRight') this.p2.inputBackward = true;
+                        if (code === 'ArrowUp' && this.gameState === 'fighting') this.p2.startAttack();
+                        if (code === 'ArrowDown' && this.gameState === 'fighting') this.p2.startParry();
+                    }
+                });
+
+                window.addEventListener('keyup', (e) => {
+                    const code = e.code;
+                    if (this.mode === 'online') {
+                        const myFighter = this.onlineRole === 'guest' ? this.p2 : this.p1;
+                        if (code === 'KeyA' || code === 'ArrowLeft') myFighter.inputBackward = false;
+                        if (code === 'KeyD' || code === 'ArrowRight') myFighter.inputForward = false;
+                        if (this.onlineRole === 'guest') {
+                            this.online.sendGuestInput(myFighter.inputForward, myFighter.inputBackward, null);
+                        }
+                        return;
+                    }
+                    if (this.mode === 'ai') {
+                        if (code === 'KeyA' || code === 'ArrowLeft') this.p1.inputBackward = false;
+                        if (code === 'KeyD' || code === 'ArrowRight') this.p1.inputForward = false;
+                    } else {
+                        if (code === 'KeyA') this.p1.inputBackward = false;
+                        if (code === 'KeyD') this.p1.inputForward = false;
+                        if (code === 'ArrowLeft') this.p2.inputForward = false;
+                        if (code === 'ArrowRight') this.p2.inputBackward = false;
+                    }
+                });
+
+                // 터치 및 마우스 홀드 버튼 헬퍼
+                const bindHoldBtn = (id, onDown, onUp) => {
+                    const el = document.getElementById(id);
+                    if (!el) return;
+                    const start = (e) => {
+                        e.preventDefault();
+                        el.classList.add('pressed');
+                        if (onDown) onDown();
+                    };
+                    const end = (e) => {
+                        e.preventDefault();
+                        el.classList.remove('pressed');
+                        if (onUp) onUp();
+                    };
+                    el.addEventListener('mousedown', start);
+                    el.addEventListener('mouseup', end);
+                    el.addEventListener('mouseleave', end);
+                    el.addEventListener('touchstart', start, { passive: false });
+                    el.addEventListener('touchend', end, { passive: false });
+                    el.addEventListener('touchcancel', end, { passive: false });
+                };
+
+                // 1인용 & 온라인 공용 하단 패드 바인딩
+                const handlePadMove = (dir, isDown) => {
+                    const myFighter = (this.mode === 'online' && this.onlineRole === 'guest') ? this.p2 : this.p1;
+                    if (dir === 'back') myFighter.inputBackward = isDown;
+                    if (dir === 'fwd') myFighter.inputForward = isDown;
+                    if (this.mode === 'online' && this.onlineRole === 'guest') {
+                        this.online.sendGuestInput(myFighter.inputForward, myFighter.inputBackward, null);
+                    }
+                };
+                const handlePadAction = (action) => {
+                    if (this.gameState !== 'fighting') return;
+                    if (this.mode === 'online' && this.onlineRole === 'guest') {
+                        this.online.sendGuestInput(this.p2.inputForward, this.p2.inputBackward, action);
+                    } else {
+                        if (action === 'attack') this.p1.startAttack();
+                        if (action === 'parry') this.p1.startParry();
+                    }
+                };
+
+                bindHoldBtn('btn-p1-back', () => handlePadMove('back', true), () => handlePadMove('back', false));
+                bindHoldBtn('btn-p1-fwd', () => handlePadMove('fwd', true), () => handlePadMove('fwd', false));
+                bindHoldBtn('btn-p1-attack', () => handlePadAction('attack'));
+                bindHoldBtn('btn-p1-parry', () => handlePadAction('parry'));
+
+                // 2인용 패드 바인딩
+                bindHoldBtn('btn-2p-p1-back', () => { this.p1.inputBackward = true; }, () => { this.p1.inputBackward = false; });
+                bindHoldBtn('btn-2p-p1-fwd', () => { this.p1.inputForward = true; }, () => { this.p1.inputForward = false; });
+                bindHoldBtn('btn-2p-p1-attack', () => { if (this.gameState === 'fighting') this.p1.startAttack(); });
+                bindHoldBtn('btn-2p-p1-parry', () => { if (this.gameState === 'fighting') this.p1.startParry(); });
+
+                bindHoldBtn('btn-2p-p2-fwd', () => { this.p2.inputForward = true; }, () => { this.p2.inputForward = false; });
+                bindHoldBtn('btn-2p-p2-back', () => { this.p2.inputBackward = true; }, () => { this.p2.inputBackward = false; });
+                bindHoldBtn('btn-2p-p2-attack', () => { if (this.gameState === 'fighting') this.p2.startAttack(); });
+                bindHoldBtn('btn-2p-p2-parry', () => { if (this.gameState === 'fighting') this.p2.startParry(); });
+            }
+
+            loop(now) {
+                const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+                this.lastTime = now;
+
+                this.update(dt);
+                this.render();
+
+                requestAnimationFrame((t) => this.loop(t));
+            }
+        }
+
+        // 윈도우 로드 시 게임 실행
+        window.onload = function () {
+            const game = new DuelGame();
+            requestAnimationFrame((t) => game.loop(t));
+        };
+    </script>
+</body>
+</html>
